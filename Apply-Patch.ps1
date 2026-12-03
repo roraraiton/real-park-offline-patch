@@ -11,15 +11,26 @@ if (!$OutputPath) {
     $OutputPath = Join-Path $source.DirectoryName 'Real Park Offline.exe'
 }
 $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
-$patch = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'patch.json') -Raw | ConvertFrom-Json
-if ($patch.version -ne 1) { throw 'Unknown patch format.' }
-
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
     $bytes = [IO.File]::ReadAllBytes($source.FullName)
     $inputHash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
-    if ($bytes.Length -ne $patch.size -or $inputHash -ne $patch.inputSha256) {
-        throw 'This patch requires the supported, unmodified Real Park 1.02 executable. See README.md for its SHA-256.'
+    $patch = $null
+    foreach ($manifest in 'patch.json', 'patch-1.05.json') {
+        $candidate = Get-Content -LiteralPath (Join-Path $PSScriptRoot $manifest) -Raw | ConvertFrom-Json
+        if ($bytes.Length -eq $candidate.size -and $inputHash -eq $candidate.inputSha256) {
+            $patch = $candidate
+            break
+        }
+    }
+    if (!$patch) {
+        throw 'This patch requires a supported, unmodified Real Park 1.02 or 1.05 executable. See README.md for the SHA-256 hashes.'
+    }
+    if ($patch.version -ne 1) { throw 'Unknown patch format.' }
+    if ($null -ne $patch.outputSize) {
+        $outputSize = [int] $patch.outputSize
+        if ($outputSize -lt $bytes.Length) { throw 'The patch specifies an invalid output size.' }
+        [Array]::Resize([ref] $bytes, $outputSize)
     }
     foreach ($edit in $patch.edits) {
         $offset = [int] $edit.offset
